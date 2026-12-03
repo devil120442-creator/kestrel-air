@@ -16,11 +16,18 @@ void test_model(void) {
     unsetenv("KA_BOARD_TYPE");
     CHECK(model_init("/nonexistent") == 0);     // nothing at all: a Lite
     CHECK(model_board_type() == 482 && model_prj() == 4 && !model_lite_plus());
+    CHECK(!model_two_paths() && model_max_dbm() == 19);
     CHECK(model_cam_imu());                      // the Lite's camera head carries the IMU
 
     CHECK(model_init(write_file("472\n")) == 0); // stock's file
     CHECK(model_board_type() == 472 && model_prj() == 7 && model_lite_plus());
     CHECK(!model_cam_imu());                     // the Lite+'s has a microphone instead
+    CHECK(model_two_paths() && model_max_dbm() == 26);
+
+    CHECK(model_init(write_file("4722\n")) == 0); // the Nexus X5: the Lite+'s two paths,
+    CHECK(model_board_type() == 4722 && model_prj() == 10);  // never its high-power FEM
+    CHECK(model_two_paths() && !model_lite_plus() && model_max_dbm() == 26);
+    CHECK(!model_cam_imu());
 
     setenv("KA_BOARD_TYPE", "482", 1);          // the variable wins over the file
     CHECK(model_init(write_file("472\n")) == 0);

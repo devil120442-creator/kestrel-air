@@ -562,7 +562,7 @@ int radio_start(const radio_hooks *hk) {
         r_set_adc_meas(3, 200);
         r_adc_state = 1;
     }
-    if (model_lite_plus()) r_set_fem(0);
+    if (model_two_paths()) r_set_fem(0);
 
     // Retransmission events: window 10, stock's defaults.
     uint8_t retx[136];
@@ -605,7 +605,7 @@ int radio_start(const radio_hooks *hk) {
     int off[4] = { 0, 0, 0, 0 };
     if (cfg_json_ints("/usrdata/mp_cfg.json", "bb_power_offset", off, 4) < 2)
         cfg_json_ints("/factory/user_cfg.json", "bb_power_offset", off, 4);
-    if (model_lite_plus()) {
+    if (model_two_paths()) {
         // Four offsets: two groups (0, 1) of the two paths.
         for (int g = 0; g < 2; g++)
             for (int path = 0; path < 2; path++) {

@@ -1,25 +1,29 @@
-// Which air unit this is. The Lites run the same stock firmware, which tells them
-// apart in its board script (fpv_run_by_type.sh) by a voltage on LSADC
+// Which air unit this is. The Lites and the Nexus X5 run the same stock firmware,
+// which tells them apart in its board script (fpv_run_by_type.sh) by a voltage on LSADC
 // channel 1: 0.75-1.05 V is board type 472, the Lite+, 1.5-1.8 V is 482, the
-// Lite (flag files can force a type). The script writes the result to
-// /usrdata/fpv/fpv_board_type and hands it on, and air/start.sh passes it to
-// kestrel-air as KA_BOARD_TYPE.
+// Lite, 1.8-2.0 V is 4722, the Nexus X5 (stock 18.21.17's product name for
+// it, "Ascent_Nexus_X5"; flag files can force a type). The script writes the
+// result to /usrdata/fpv/fpv_board_type and hands it on, and air/start.sh
+// passes it to kestrel-air as KA_BOARD_TYPE.
 //
 // Where the stock air app treats the Lite+ (its project number 7, the Lite's
-// is 4) differently, and kestrel-air does the same:
+// is 4) and the Nexus X5 (10) differently, and kestrel-air does the same:
 //  - the project number in the camera settings sent to the ground
 //    (ground/reports.c);
-//  - four TX power offsets, two groups of two paths, instead of two
+//  - four TX power offsets, two groups of two paths, instead of two, on both
 //    (radio/radio.c);
-//  - a front-end module (FEM) switched to high power above 23 dBm, low power
-//    otherwise and at start (radio/power.c).
+//  - a front-end module (FEM) set to low power at start on both, and on the
+//    Lite+ only switched to high power above 23 dBm (radio/power.c): stock
+//    18.21.17's fpv_bb_set_local_power does that for project 7 alone.
 // The GT Pro 4W (board type 4861, stock's project 5, its own firmware 17.5.16)
 // has a 4 W amplifier behind the radio chip, two antennas, its own power
 // levels (radio/power_levels.h), no power offsets, its supply on the SoC's
 // ADC and a PS5280 camera (camera/pipeline.c).
-// Not done: the Lite+ also sends audio, which kestrel-air does not.
-// The radio chip firmware and config (bb_demo_sky_cx472.img and
-// bb_config_sky_cx472*.json on the Lite+) are picked by air/start.sh.
+// Not done: the Lite+ and the Nexus X5 also send audio, which kestrel-air
+// does not.
+// The radio chip firmware and config (bb_demo_sky_cx472.img with
+// bb_config_sky_cx472*.json on the Lite+, bb_config_sky_cx4722.json on the
+// Nexus X5: both TX paths, STBC) are picked by air/start.sh.
 #include "unit/model.h"
 
 #include "app/settings.h"
@@ -30,10 +34,13 @@
 
 // cam_imu: an IMU on the camera head (the Lite's ICM-40609-D, on SPI0 through the camera
 // cable). The Lite+'s camera head has a microphone in its place and no IMU anywhere
-// (checked on the board and on every SPI and I2C bus, 2026-10-07).
+// (checked on the board and on every SPI and I2C bus, 2026-10-07). The Nexus X5's is
+// unknown; stock sends audio from it as from the Lite+, so it is taken as the Lite+'s:
+// IMU data from the flight controller.
 static const struct { int board_type, prj, cam_imu; const char *name; } models[] = {
     { 482, 4, 1, "Ascent Lite" },
     { 472, 7, 0, "Ascent Lite+" },
+    { 4722, 10, 0, "Ascent Nexus X5" },
     { 4861, 5, 0, "Ascent GT Pro 4W" },
 };
 static int cur;
@@ -86,7 +93,7 @@ int model_init(const char *board_type_file) {
             printf("model: %s (board type %d, from %s)\n", models[i].name, bt, from);
             return 0;
         }
-    printf("model: board type %d (from %s) is not a Lite, Lite+ or GT Pro 4W\n", bt, from);
+    printf("model: board type %d (from %s) is not a Lite, Lite+, Nexus X5 or GT Pro 4W\n", bt, from);
     return -1;
 }
 
@@ -101,6 +108,7 @@ int model_radio_defaults(void) { return 0; }
 int model_board_type(void) { return 0; }
 int model_prj(void) { return draco_air ? 7 : 0; }
 int model_lite_plus(void) { return 0; }
+int model_two_paths(void) { return 0; }
 int model_gt_pro(void) { return 0; }
 // Stock P1's radio config: pwr_range [5, 23], starting at 23 (200 mW); its
 // calibration rows stop changing above 26. The Draco air's stock config
@@ -126,10 +134,12 @@ int model_radio_defaults(void) { return 1; }
 int model_board_type(void) { return models[cur].board_type; }
 int model_prj(void) { return models[cur].prj; }
 int model_lite_plus(void) { return models[cur].board_type == 472; }
+int model_two_paths(void) { return models[cur].board_type == 472 || models[cur].board_type == 4722; }
 int model_gt_pro(void) { return models[cur].board_type == 4861; }
 // The Lite has no high-power front end: 100 mW is its top, as stock offers.
+// The Nexus X5 gets stock's 500 mW (26 dBm) from its two paths, its FEM low.
 // The GT Pro's 34 is stock's 5000 mW.
-int model_max_dbm(void) { return model_gt_pro() ? 34 : model_lite_plus() ? 26 : 19; }
+int model_max_dbm(void) { return model_gt_pro() ? 34 : model_two_paths() ? 26 : 19; }
 int model_cam_imu(void) { return models[cur].cam_imu; }
 const char *model_name(void) { return models[cur].name; }
 
