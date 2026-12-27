@@ -488,6 +488,25 @@ static int subscribe_all(void) {
     return 0;
 }
 
+// The RF switched on, as stock 18.21.17's app does at start on the Lites and
+// the Nexus X5 (fpv_bb_open_rf, new in that build), always and without asking.
+static void open_rf(void) {
+    if (model_board_type() != 4722 || r_is_open8030()) return;
+    uint8_t on[4] = { 0, 0, 0, 0 };
+    int bad = r_get(0x000f, NULL, 0, on, sizeof(on)) != 0;      // BB_GET_RF
+    printf("radio: RF %d%d %d%d\n", on[0], on[1], on[2], on[3]);
+    for (int path = 0; path < 2; path++) {
+        for (int dir = 0; dir < 2; dir++) {
+            uint8_t a[3] = { (uint8_t)path, (uint8_t)dir, 1 };
+            bad += r_set(0x0018, a, sizeof(a)) != 0;    // BB_SET_RF
+        }
+        if (!path) usleep(2000);
+    }
+    const uint8_t reset[2] = { 10, 3 };                 // BB_SET_RESET
+    int rr = r_set(0x006b, reset, sizeof(reset));
+    printf("radio: RF switched on, %d refused, reset -> %d\n", bad, rr);
+}
+
 int radio_start(const radio_hooks *hk) {
     uint8_t st[300], ci[1028];
     pthread_t t;
@@ -507,6 +526,7 @@ int radio_start(const radio_hooks *hk) {
         sleep(1);
     }
     if (bbc_ioctl_connect(&io)) return -1;
+    open_rf();
 
     uint8_t q[2] = { 0xff, 0x03 };
     while (r_get(0x0000, q, 2, st, sizeof(st)) != 0) {                  // BB_GET_STATUS-1
