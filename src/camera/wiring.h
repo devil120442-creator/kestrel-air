@@ -6,7 +6,9 @@
 // four-lane PS5280 on 0,2,1,3, so a two-lane camera on that connector is on 0
 // and 2: stock 17.5.16 moves the OS02K10's there on this board revision (17).
 // It leaves the device at 1, whose lanes those are not (HiSilicon's driver,
-// mipi_rx_check_lane_valid): ours is 0.
+// mipi_rx_check_lane_valid): ours is 0. The Nexus X5's OS02K10 is wired the
+// same: on device 1 its registers answer and no picture ever comes in, while
+// its clock shows on device 0's clock lane.
 #ifndef WIRING_H
 #define WIRING_H
 
@@ -16,9 +18,9 @@ typedef struct { int dev, hs_mode; short lanes[4]; } camera_wiring;
 
 #define WIRING_LITE { 1, 1, { 1, 3, -1, -1 } }
 
-static inline camera_wiring wiring_of(int gt_pro, int four_lanes) {
+static inline camera_wiring wiring_of(int on_dev0, int four_lanes) {
     static const camera_wiring lite = WIRING_LITE, gt4 = { 0, 0, { 0, 2, 1, 3 } }, gt2 = { 0, 1, { 0, 2, -1, -1 } };
-    return !gt_pro ? lite : four_lanes ? gt4 : gt2;
+    return !on_dev0 ? lite : four_lanes ? gt4 : gt2;
 }
 
 // "dev,mode,l0,l1,l2,l3"; 0, and w as it was, when it is not that.

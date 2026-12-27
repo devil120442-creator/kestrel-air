@@ -75,7 +75,7 @@ static const camera_sensor *sns = &sensors[0];
 static camera_wiring wire = WIRING_LITE;   // where the sensor found is, set with sns
 static void sensor_use(const camera_sensor *c) {
     sns = c;
-    wire = wiring_of(model_gt_pro(), c == PS5280);
+    wire = wiring_of(model_gt_pro() || model_board_type() == 4722, c == PS5280);
     const char *w = getenv("KA_CAM_WIRING");   // bench
     if (w && !wiring_parse(w, &wire)) printf("camera: KA_CAM_WIRING=%s not understood\n", w);
 }
