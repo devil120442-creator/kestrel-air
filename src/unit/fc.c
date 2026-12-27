@@ -1,9 +1,11 @@
 // The flight controller link, as the stock air app runs it:
 // Betaflight MSP at 115200 on /dev/ttyAMA1.
 //
-// - It polls the FC every 20 ms (with the FC's IMU asked for, more often: see fcpoll.h). Stock asks MSP_STATUS fifty times, then FC_VERSION,
+// - It polls the FC 60 times a second (with the FC's IMU asked for, more often: see fcpoll.h). Stock asks MSP_STATUS fifty times, then FC_VERSION,
 //   FC_VARIANT and ANALOG, and nothing else. Ours asks for what the HUD shows -
-//   attitude, battery, altitude, GPS, the flight modes - see fcpoll.c.
+//   attitude, battery, altitude, GPS, the flight modes - see fcpoll.c - and,
+//   while disarmed, the sticks (MSP_RC) and whether arming is on a switch
+//   (MSP_MODE_RANGES): the sticks drive the ground's menu.
 // - Every complete *response* goes to the ground as SG message 0x02 while
 //   the radio is linked, raw, in chunks of up to 172 bytes - except
 //   DisplayPort (182): its strings are kept as a screen, and each "draw"
@@ -255,11 +257,13 @@ static void *poll_thread(void *arg) {
     log_at.tv_sec += 10;
     unsigned answers0 = imu_answers;
     for (;;) {
-        uint8_t cmd = fcpoll_next(&poll);
-        uint8_t req[6] = { '$', 'M', '<', 0, cmd, cmd };
-        pthread_mutex_lock(&uart_mtx);
-        if (write(fd, req, 6) < 0) { /* the FC is not there: keep polling */ }
-        pthread_mutex_unlock(&uart_mtx);
+        uint8_t cmd = fcpoll_next(&poll, fc_flying());
+        if (cmd) {
+            uint8_t req[6] = { '$', 'M', '<', 0, cmd, cmd };
+            pthread_mutex_lock(&uart_mtx);
+            if (write(fd, req, 6) < 0) { /* the FC is not there: keep polling */ }
+            pthread_mutex_unlock(&uart_mtx);
+        }
         // On a clock, not a sleep after each: the slots stay even whatever a write costs.
         next.tv_nsec += slot_ns;
         while (next.tv_nsec >= 1000000000L) { next.tv_nsec -= 1000000000L; next.tv_sec++; }

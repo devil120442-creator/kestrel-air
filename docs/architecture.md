@@ -54,7 +54,7 @@ air reports <-- tick thread (version, settings, telemetry, channels) <-- radio, 
 | tick | `ground/reports.c` | The periodic reports to the ground |
 | apply | `ground/commands.c` | One per INIT_CFG that changes something: apply it off the rx thread |
 | key, LED, debug | `unit/board.c` | The pairing key, the LED state machine (100 ms), debug commands on UDP 4486 |
-| fc rx, fc poll, fc forward | `unit/fc.c` | MSP from the flight controller, polling it every 20 ms, forwarding responses to the ground |
+| fc rx, fc poll, fc forward | `unit/fc.c` | MSP from the flight controller, polled on the schedule in `unit/fcpoll.c` (the sticks only while disarmed), forwarding responses to the ground |
 | IMU | `imu/imu.c` | The IMU's FIFO at 1 kHz |
 
 What several threads read and write is either in `app/state.h` (C11 atomics)

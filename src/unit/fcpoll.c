@@ -8,6 +8,7 @@
 typedef fcpoll_row_t row_t;
 static const row_t rows_cam_imu[] = {
     { FCP_MSP_STATUS,        14 },
+    { FCP_MSP_RC,            10 },    // one in ten of its slots asks MSP_MODE_RANGES (fcpoll_next)
     { FCP_MSP_BATTERY_STATE,  6 },
     { FCP_MSP_ALTITUDE,       6 },
     { FCP_MSP_RAW_GPS,        5 },
@@ -23,6 +24,7 @@ static const row_t rows_cam_imu[] = {
 static const row_t rows_fc_imu[] = {
     { FCP_MSP_RAW_IMU,        0 },
     { FCP_MSP_STATUS,        10 },
+    { FCP_MSP_RC,            10 },
     { FCP_MSP_BATTERY_STATE,  4 },
     { FCP_MSP_ALTITUDE,       4 },
     { FCP_MSP_RAW_GPS,        3 },
@@ -52,12 +54,17 @@ int fcpoll_slot_us(const fcpoll_t *p) { return 1000000 / p->slots; }
 // Each slot every row earns its rate in credit; the one with the most is asked and
 // pays a whole second's worth of slots. Rates that sum to the slots in a second keep
 // every credit bounded, and a row asked n times a second is asked every 1/n.
-uint8_t fcpoll_next(fcpoll_t *p) {
+uint8_t fcpoll_next(fcpoll_t *p, int armed) {
     int best = 0;
     for (int i = 0; i < p->n; i++) {
         p->credit[i] += p->rows[i].per_sec;
         if (p->credit[i] > p->credit[best]) best = i;
     }
     p->credit[best] -= p->slots;
-    return p->rows[best].cmd;
+    const uint8_t cmd = p->rows[best].cmd;
+    if (cmd != FCP_MSP_RC) return cmd;
+    if (armed) return 0;
+    // In the sticks' place, not a row of its own: a slot more would space the
+    // IMU's requests unevenly.
+    return p->rc_slots++ % 10 ? FCP_MSP_RC : FCP_MSP_MODE_RANGES;
 }
