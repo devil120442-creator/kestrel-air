@@ -27,6 +27,7 @@ static const struct { const char *name, *def, *what; } known[] = {
     { "KA_FRAMECLOCK", "1",            "0: the radio clock off its frame off (radio/frameclock.c)" },
     { "KA_FRAMECLOCK_TRACE", "",       "a file: each frame-interrupt read of the frame clock, its round trip and offset (radio/frameclock.c)" },
     { "KA_LD_LINES",   "64 / 128",     "VPSS low delay, lines (128 with intra refresh) (camera/pipeline.c)" },
+    { "KA_VPSS_COMPRESS", "GT Pro > 60 fps", "the encoder's input compressed (camera/pipeline.c)" },
     { "KA_BW40",       "0",            "1: widen the video link to 40 MHz on its own (radio/bandwidth.c)" },
     { "KA_STRATEGY",   "the ground's", "video_strategy, whatever the ground's INIT_CFG says (app/config.c)" },
     { "KA_DUMP",       "off",          "file: the first KA_DUMP_KB KiB sent, as an Annex-B stream (video/video.c)" },

@@ -311,6 +311,9 @@ static int vi_setup(void) {
     memset(&nr, 0, sizeof(nr));
     nr.enable = TD_TRUE;
     nr.nr_type = OT_NR_TYPE_VIDEO_NORM;
+    // Never OT_COMPRESS_MODE_FRAME, though HiSilicon's samples use it: on an
+    // Ascent GT Pro 4W the picture broke up below its first rows in every mode
+    // (2026-12-26).
     nr.compress_mode = OT_COMPRESS_MODE_NONE;
     nr.nr_motion_mode = OT_NR_MOTION_MODE_NORM;
     CHECK(ss_mpi_vi_set_pipe_3dnr_attr(VI_PIPE, &nr));
@@ -664,12 +667,27 @@ static int vpss_setup(void) {
     chn.pixel_format = OT_PIXEL_FORMAT_YVU_SEMIPLANAR_420;
     chn.dynamic_range = OT_DYNAMIC_RANGE_SDR8;
     chn.video_format = OT_VIDEO_FORMAT_LINEAR;
-    chn.compress_mode = OT_COMPRESS_MODE_NONE;
+    // On an Ascent GT Pro 4W above 60 fps the encoder reads its pictures
+    // compressed, as in HiSilicon's samples, to save memory bandwidth. At
+    // 1856x1044@120 with the 3DNR on (2026-12-26): capture -> encoder out p50
+    // 22 -> 9.8 ms, p99 35 -> 12.5 ms. The compressed size is fixed (luma
+    // 1.43:1), so a picture that does not fit may lose detail: not where the
+    // bandwidth is not needed. The Lite and Lite+ stay uncompressed: not run.
+    // KA_VPSS_COMPRESS=0 never, 1 always, on any unit.
+    chn.compress_mode = env_int("KA_VPSS_COMPRESS", model_gt_pro() && fps > 60)
+        ? OT_COMPRESS_MODE_SEG_COMPACT : OT_COMPRESS_MODE_NONE;
     chn.chn_mode = OT_VPSS_CHN_MODE_USER;
     chn.frame_rate.src_frame_rate = -1;
     chn.frame_rate.dst_frame_rate = -1;
     chn.border_attr.bottom_width = 1;   // border off; stock's value
-    CHECK(ss_mpi_vpss_set_chn_attr(VPSS_GRP, VPSS_CHN, &chn));
+    int e = ss_mpi_vpss_set_chn_attr(VPSS_GRP, VPSS_CHN, &chn);
+    if (e && chn.compress_mode != OT_COMPRESS_MODE_NONE) {
+        printf("camera: compressed encoder input refused (0x%x)\n", (unsigned)e);
+        chn.compress_mode = OT_COMPRESS_MODE_NONE;
+        e = ss_mpi_vpss_set_chn_attr(VPSS_GRP, VPSS_CHN, &chn);
+    }
+    CHECK(e);
+    printf("camera: encoder input %s\n", chn.compress_mode ? "compressed" : "uncompressed");
     CHECK(ss_mpi_vpss_enable_chn(VPSS_GRP, VPSS_CHN));
     CHECK(ss_mpi_vpss_start_grp(VPSS_GRP));
 

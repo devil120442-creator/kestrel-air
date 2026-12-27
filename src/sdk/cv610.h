@@ -65,7 +65,7 @@ typedef uint32_t ot_video_format;
 enum { OT_VIDEO_FORMAT_LINEAR = 0 };
 
 typedef uint32_t ot_compress_mode;
-enum { OT_COMPRESS_MODE_NONE = 0 };
+enum { OT_COMPRESS_MODE_NONE = 0, OT_COMPRESS_MODE_SEG_COMPACT = 2 };
 
 typedef uint32_t ot_wdr_mode;
 enum { OT_WDR_MODE_NONE = 0 };
