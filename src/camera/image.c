@@ -29,15 +29,22 @@
 typedef struct { uint32_t isp_enable, nr_enable, vi_pipe, rsv[3]; } pq_bin_param;
 extern int OT_PQ_BIN_ImportBinData(pq_bin_param *p, uint8_t *buf, uint32_t size);
 
-// Tables in the stock binary (build 18.21.10, 2486456 bytes): file offsets.
+// Tables in the stock binary: file offsets in build 18.21.10.
 #define STOCK_APP        "/usrdata/fpv/ar_ldyhs_sky"
-#define STOCK_APP_SIZE   2486456
 #define NR_BODY          0x512
 #define OFF_NR_LOW       0x254616
 #define OFF_NR_MID       0x254b28
 #define OFF_NR_HIGH      0x254104
 #define OFF_SHARPEN_MAN  0x1a5d78     // ot_isp_sharpen_manual_attr, 0x1a4 bytes
 #define OFF_WB_CV2004    0x2551b0     // 31 x {u32 cct, u16 r, gr, gb, b}
+
+// The builds whose tables are known, by size, and how far the tables are from
+// 18.21.10's places. 18.21.17 (the Nexus X5's first) holds the same ones, byte
+// for byte (compared 2026-12-27).
+static const struct { long size, tables, sharpen; } stock_builds[] = {
+    { 2486456, 0, 0 },              // 18.21.10
+    { 2493352, 0x1004, 0x1b58 },    // 18.21.17
+};
 
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 static int have_stock, have_wb;
@@ -66,25 +73,27 @@ static void load_stock_tables(void) {
     FILE *f = fopen(STOCK_APP, "rb");
     if (!f) return;
     fseek(f, 0, SEEK_END);
-    if (ftell(f) == STOCK_APP_SIZE) {
+    const long size = ftell(f);
+    for (unsigned b = 0; b < sizeof(stock_builds) / sizeof(stock_builds[0]); b++) {
+        if (stock_builds[b].size != size) continue;
         static const long nr_off[3] = { OFF_NR_LOW, OFF_NR_MID, OFF_NR_HIGH };
         int ok = 1;
         for (int i = 0; i < 3; i++) {
-            fseek(f, nr_off[i], SEEK_SET);
+            fseek(f, nr_off[i] + stock_builds[b].tables, SEEK_SET);
             ok &= fread(nr_tab[i], NR_BODY, 1, f) == 1;
         }
-        fseek(f, OFF_SHARPEN_MAN, SEEK_SET);
+        fseek(f, OFF_SHARPEN_MAN + stock_builds[b].sharpen, SEEK_SET);
         ok &= fread(sharpen_man, sizeof(sharpen_man), 1, f) == 1;
         have_stock = ok;
         // The manual white-balance gains by colour temperature are the CV2004's
         // only; for another sensor a temperature is turned into gains by the ISP.
         if (ok && !strcmp(camera_sensor_name(), "cv2004")) {
-            fseek(f, OFF_WB_CV2004, SEEK_SET);
+            fseek(f, OFF_WB_CV2004 + stock_builds[b].tables, SEEK_SET);
             have_wb = fread(wb_tab, sizeof(wb_tab), 1, f) == 1;
         }
     }
     fclose(f);
-    if (!have_stock) printf("image: %s not the expected build: no 3DNR presets or manual sharpen\n", STOCK_APP);
+    if (!have_stock) printf("image: %s is not a build whose tables are known: no 3DNR presets or manual sharpen\n", STOCK_APP);
 }
 
 // Ours: the stock bins are made for the whole 1920x1080 at their rate, and
