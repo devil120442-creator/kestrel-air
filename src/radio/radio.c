@@ -116,7 +116,7 @@ int r_dispatch(uint8_t cmd, const uint8_t *args, int nargs) {
 }
 
 void r_set_rf_path_b(int enable) {
-    if (!platform_radio_board_controls()) return;
+    if (!platform_radio_board_controls() || !model_switches_path_b()) return;
     // Stock sends 256 bytes from a 17-byte buffer; the rest is heap
     // leftovers there, zeros here.
     // The second byte is the directions, 1 send, 2 receive: both, but on the

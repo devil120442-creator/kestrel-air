@@ -110,6 +110,7 @@ int model_prj(void) { return draco_air ? 7 : 0; }
 int model_lite_plus(void) { return 0; }
 int model_two_paths(void) { return 0; }
 int model_gt_pro(void) { return 0; }
+int model_switches_path_b(void) { return 1; }
 // Stock P1's radio config: pwr_range [5, 23], starting at 23 (200 mW); its
 // calibration rows stop changing above 26. The Draco air's stock config
 // ranges [25, 28], closeloop, so its top is 28.
@@ -136,6 +137,10 @@ int model_prj(void) { return models[cur].prj; }
 int model_lite_plus(void) { return models[cur].board_type == 472; }
 int model_two_paths(void) { return models[cur].board_type == 472 || models[cur].board_type == 4722; }
 int model_gt_pro(void) { return models[cur].board_type == 4861; }
+// The Nexus X5 has one antenna, and stock 18.21.17 never switches path B on
+// it (its standby thread does so by the RF board's type alone, which the Nexus
+// is not given): off, the unit may be left without its antenna.
+int model_switches_path_b(void) { return models[cur].board_type != 4722; }
 // The Lite has no high-power front end: 100 mW is its top, as stock offers.
 // The Nexus X5 gets stock's 500 mW (26 dBm) from its two paths, its FEM low.
 // The GT Pro's 34 is stock's 5000 mW.

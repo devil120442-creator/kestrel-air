@@ -27,6 +27,7 @@ void test_model(void) {
     CHECK(model_init(write_file("4722\n")) == 0); // the Nexus X5: the Lite+'s two paths,
     CHECK(model_board_type() == 4722 && model_prj() == 10);  // never its high-power FEM
     CHECK(model_two_paths() && !model_lite_plus() && model_max_dbm() == 26);
+    CHECK(!model_switches_path_b());             // its one antenna: both paths stay on, as on stock
     CHECK(!model_cam_imu());
 
     setenv("KA_BOARD_TYPE", "482", 1);          // the variable wins over the file
@@ -36,7 +37,7 @@ void test_model(void) {
     setenv("KA_BOARD_TYPE", "472", 1);
     CHECK(model_init("/nonexistent") == 0 && model_prj() == 7);
 
-    CHECK(!model_gt_pro() && model_max_dbm() == 26);
+    CHECK(!model_gt_pro() && model_max_dbm() == 26 && model_switches_path_b());
     setenv("KA_BOARD_TYPE", "4861", 1);         // the GT Pro 4W
     CHECK(model_init("/nonexistent") == 0 && model_gt_pro() && !model_lite_plus());
     CHECK(model_board_type() == 4861 && model_prj() == 5 && !model_cam_imu() && model_max_dbm() == 34);

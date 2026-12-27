@@ -8,6 +8,7 @@ int  model_board_type(void);    // stock's board type: 482 (Lite), 472 (Lite+), 
 int  model_prj(void);           // stock's project number for it: 4, 7, 10 or 5
 int  model_lite_plus(void);     // the Lite+: its FEM to high power above 23 dBm
 int  model_two_paths(void);     // the Lite+ and Nexus X5: four power offsets, FEM low at start
+int  model_switches_path_b(void);  // the second RF path is switched with power: not on the Nexus X5
 int  model_gt_pro(void);        // the GT Pro 4W: an external amplifier, its own power levels, a PS5280
 int  model_max_dbm(void);       // the unit's top TX power: Lite 19, Lite+ and Nexus X5 26, GT Pro 34, P1 Air 23, Draco Air 28
 int  model_cam_imu(void);       // an IMU on the camera head: the Lite yes, the others no
