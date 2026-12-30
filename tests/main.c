@@ -24,6 +24,7 @@ int main(void) {
     test_wiring();
     test_thermal();
     test_audio();
+    test_wind();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

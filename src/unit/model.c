@@ -15,8 +15,8 @@
 //  - a front-end module (FEM) set to low power at start on both, and on the
 //    Lite+ only switched to high power above 23 dBm (radio/power.c): stock
 //    18.21.17's fpv_bb_set_local_power does that for project 7 alone;
-//  - on the Lite+, microphone audio to the ground on cmd 0x2b (audio/audio.c);
-//    the Lite has no microphone and ignores the command.
+// The microphone is not the board's but the camera's: the Lite+'s camera has
+// one, the Lite's has none, on whichever unit either is fitted (audio/audio.c).
 // The GT Pro 4W (board type 4861, stock's project 5, its own firmware 17.5.16)
 // has a 4 W amplifier behind the radio chip, two antennas, its own power
 // levels (radio/power_levels.h), no power offsets, its supply on the SoC's

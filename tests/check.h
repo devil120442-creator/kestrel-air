@@ -26,3 +26,4 @@ void test_aspect(void);
 void test_wiring(void);
 void test_thermal(void);
 void test_audio(void);
+void test_wind(void);

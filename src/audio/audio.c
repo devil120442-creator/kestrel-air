@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Lite+ microphone audio: AI PCM capture -> software G.726LE 24 kbit/s
+// The Lite+ camera's microphone: AI PCM capture -> software G.726LE 24 kbit/s
 // encode -> stock fmt 3 packets on ground port 2 (com-msg type 6):
 //   [0]=6 [1]=0x10 [2]=3 [3]=seq&0x3f [4..7]=pts_ms LE [8..199]=192 B
 // 512 samples (64 ms) per packet, ~15.6 packets/s. This is what the stock
@@ -20,8 +20,9 @@
 // the unit's binary must stay softfp (see README, How to Build).
 #include "audio/audio.h"
 #include "audio/sei.h"
+#include "audio/wind.h"
+#include "camera/pipeline.h"
 #include "ground/ground.h"
-#include "unit/model.h"
 #include "common/clock.h"
 
 #include <errno.h>
@@ -38,6 +39,7 @@
 #ifdef KA_PLATFORM_AR9311
 void audio_set_enabled(int chn, int en) { (void)chn; (void)en; }
 void audio_set_video(int on) { (void)on; }
+void audio_set_wind(int on) { (void)on; }
 int audio_has_mic(void) { return 0; }
 #else
 #include "audio/g726_enc.h"
@@ -94,6 +96,7 @@ _Static_assert(sizeof(struct ai_get_frame) == 0x78, "ai_get_frame");
 #define WANT_PACKETS 1
 #define WANT_VIDEO   2
 static volatile int want;
+static volatile int wind_want;   // the wind filter (KA_CMD_AUDIO bit 1, audio/wind.h)
 static pthread_t thread;
 static int thread_running;
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -192,6 +195,9 @@ static int audio_session(int mode)
         int16_t blk[AUDIO_SEI_BLOCK];      // for the video: 10 ms blocks, whatever the read's size
         int blk_have = 0;
         uint64_t blk_t = 0, blocks = 0;
+        struct wind_filter wind;           // before either encoder, while a ground wants it
+        int wind_on = 0, wind_lo = 0, wind_hi = 0;
+        uint32_t wind_said = 0;
         audio_sei_reset();
         rc = 0;
         while (want == mode) {
@@ -216,9 +222,31 @@ static int audio_session(int mode)
                 // The read returns with its last sample just captured: each
                 // sample's own time counts back from now, 125 us apiece.
                 const uint64_t t_end = mono_us();
-                for (uint32_t i = 0; i < nsamp && (mode & WANT_VIDEO); i++) {
-                    if (!blk_have) blk_t = t_end - (uint64_t)(nsamp - i) * 125;
-                    blk[blk_have++] = src[i];
+                if (wind_want != wind_on) {
+                    wind_on = wind_want;
+                    wind_reset(&wind);
+                    wind_lo = wind_hi = WIND_MIN_HZ;
+                    wind_said = 0;
+                    printf("audio: wind filter %s\n", wind_on ? "on" : "off");
+                }
+                for (uint32_t at = 0, n; at < nsamp; at += n) {
+                int16_t cut[256];                  // a copy: the pool's is the driver's
+                n = nsamp - at < 256 ? nsamp - at : 256;
+                memcpy(cut, src + at, n * sizeof(cut[0]));
+                if (wind_on) {
+                    wind_run(&wind, cut, (int)n);
+                    const int hz = wind_hz(&wind);
+                    if (hz < wind_lo) wind_lo = hz;
+                    if (hz > wind_hi) wind_hi = hz;
+                    if ((wind_said += n) >= 10 * WIND_RATE) {   // where it was, each 10 s
+                        printf("audio: wind filter at %d Hz (%d to %d in 10 s)\n", hz, wind_lo, wind_hi);
+                        wind_lo = wind_hi = hz;
+                        wind_said = 0;
+                    }
+                }
+                for (uint32_t i = 0; i < n && (mode & WANT_VIDEO); i++) {
+                    if (!blk_have) blk_t = t_end - (uint64_t)(nsamp - at - i) * 125;
+                    blk[blk_have++] = cut[i];
                     if (blk_have == AUDIO_SEI_BLOCK) {
                         audio_sei_push(blk, blk_t);
                         blk_have = 0;
@@ -226,8 +254,8 @@ static int audio_session(int mode)
                             printf("audio: %llu blocks to the video\n", (unsigned long long)blocks);
                     }
                 }
-                for (uint32_t i = 0; i < nsamp && (mode & WANT_PACKETS); i++) {
-                    pcm[have++] = src[i];
+                for (uint32_t i = 0; i < n && (mode & WANT_PACKETS); i++) {
+                    pcm[have++] = cut[i];
                     if (have == 512) {
                         uint8_t pkt[8 + 192];
                         pkt[0] = 6; pkt[1] = 0x10; pkt[2] = 3;
@@ -242,6 +270,7 @@ static int audio_session(int mode)
                                    (unsigned long long)pkts);
                         have = 0;
                     }
+                }
                 }
             }
             struct ai_release_frame rel;
@@ -301,7 +330,24 @@ static void set_want(int bit, int on)
     pthread_mutex_unlock(&mtx);
 }
 
-int audio_has_mic(void) { return model_lite_plus(); }   // the Lite has an IMU there, no microphone
+// The microphone comes with the camera, not with the board: the Lite+'s
+// camera head (the OS02K10) carries one where the Lite's has its IMU, on
+// whichever air unit it is fitted. The board's part is the sound devices the
+// capture opens, which its image loads or does not.
+int audio_has_mic(void)
+{
+    static int said = -1;
+    const int camera = !strcmp(camera_sensor_name(), "os02k10");
+    const int mic = camera && access("/dev/ai", F_OK) == 0 && access("/dev/acodec", F_OK) == 0;
+    if (mic != said) {
+        said = mic;
+        printf("audio: the %s camera %s\n", camera_sensor_name(),
+               mic ? "has a microphone: its sound is offered"
+                   : camera ? "has a microphone, but this unit has no sound devices (/dev/ai, /dev/acodec)"
+                            : "has no microphone");
+    }
+    return mic;
+}
 
 void audio_set_enabled(int chn, int en)
 {
@@ -316,4 +362,6 @@ void audio_set_video(int on)
     if (on >= 0) printf("ground: audio in the video %d\n", on);
     set_want(WANT_VIDEO, on > 0);
 }
+
+void audio_set_wind(int on) { wind_want = on != 0; }
 #endif

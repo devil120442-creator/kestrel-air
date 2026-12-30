@@ -12,5 +12,9 @@ void audio_set_enabled(int chn, int en);
 // on: what the ground said, 1 or 0; -1 when the link drops: off until a
 // ground says so again.
 void audio_set_video(int on);
-// A unit with a microphone: its info says audio=1.
+// Its wind filter (KA_CMD_AUDIO bit 1, audio/wind.h): a high-pass before the
+// sound is encoded, for the video and for the packets alike.
+void audio_set_wind(int on);
+// A unit whose camera has a microphone - the Lite+'s camera (the OS02K10),
+// on any air unit - and whose image has the sound devices: its info says audio=1.
 int audio_has_mic(void);

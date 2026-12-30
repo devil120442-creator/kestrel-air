@@ -203,15 +203,18 @@ It is off by default: stock grounds were never tried with it.
 `KA_DUMP=/tmp/s.h265 kestrel-air --imu ...` keeps the first 8 MiB sent (`KA_DUMP_KB`)
 as an Annex-B stream, the IMU SEI included.
 
-## Audio (Lite+)
-The Lite+ camera head has a microphone where the Lite has its IMU. On the
+## Audio (the Lite+ camera)
+The Lite+ camera head (the OS02K10) has a microphone where the Lite's has
+its IMU. The sound is the camera's, not the board's: whichever air unit
+that camera is fitted to offers it, where its image has the sound devices
+(`/dev/ai`, `/dev/acodec`); with another camera, none does. On the
 ground's cmd 0x2b (stock's audio-send enable, sent while recording with
 the ground's audio switch on) kestrel-air captures 8 kHz mono PCM,
 encodes it in software as G.726LE 24 kbit/s (3 bits/sample, LSB-first)
 and sends stock's fmt 3 packets on radio port 2: an 8-byte header
 (type 6, fmt 3, sequence, pts_ms) and 192 bytes for 512 samples (64 ms).
 It is off by default and nothing is captured until the ground enables
-it; the Lite and the AR9311 backend ignore the command. A ground needs
+it; a unit without that camera and the AR9311 backend ignore the command. A ground needs
 the matching receive/decode side to record it; without one the packets
 are simply not used.
 
@@ -222,6 +225,13 @@ picture as SEI (`src/audio/sei.c` has the message), the same G.726 codes.
 The sound arrives with the picture taken at the same moment, so a ground
 has nothing to line up and the sound is no later than the video. It
 takes some 50 kbit/s of the link at 60 pictures a second.
+
+Bit 1 of that command is the wind filter (`src/audio/wind.h`): a high-pass
+before the encoder whose cutoff follows the wind. The rumble under 100 Hz,
+where neither motors nor voices are, is weighed against all that comes
+over 500 Hz: the cut is at 100 Hz while there is little of it and goes up
+to 400 Hz as it takes over. Tuned on made-up wind and one bench
+recording, not yet on a flight's.
 
 ## License
 GPL-3.0 ([LICENSE](LICENSE)), with an additional permission to combine

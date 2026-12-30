@@ -342,7 +342,7 @@ void dispatch(const uint8_t *p, int len) {
         if (len >= 10) camlock_set(p[1], (uint32_t)u32at(p + 2), (uint32_t)u32at(p + 6));
         break;
     case KA_CMD_AR:       if (len >= 2) fc_set_ar(p[1]); break;
-    case KA_CMD_AUDIO:    if (len >= 2) audio_set_video(p[1] != 0); break;
+    case KA_CMD_AUDIO:    if (len >= 2) { audio_set_wind(p[1] & 2); audio_set_video(p[1] & 1); } break;
     // No flight logs on the air unit's flash any more, whatever the goggle's
     // Debug Info says (/tmp/air.log, in RAM, has the same output).
     case KA_CMD_LOGS:     break;

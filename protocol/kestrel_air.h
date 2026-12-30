@@ -105,13 +105,14 @@
                                // polled answer in the video's SEI with its own time. An air unit
                                // that takes it says ar=1 in its info. Off until a ground says
                                // so, and again when the link drops
-#define KA_CMD_AUDIO    0x48   // u8: the microphone's sound in the video (1) or not (0): what
+#define KA_CMD_AUDIO    0x48   // u8: bit 0 the microphone's sound in the video or not: what
                                // was captured since the last picture, after that picture as SEI
                                // ("kestrel-air-AUD1", src/audio/sei.c has the message) - it
                                // arrives with the picture taken at the same moment. An air unit
                                // with a microphone says audio=1 in its info. Off until a ground
                                // says so, and again when the link drops. Stock's own switch
-                               // (cmd 0x2b: fmt 3 packets on port 2) is apart from it
+                               // (cmd 0x2b: fmt 3 packets on port 2) is apart from it.
+                               // Bit 1: its wind filter (src/audio/wind.h) on that sound
 
 // ---- the video packet ----------------------------------------------------------
 // 00 00 00 01 | header (42) | extras (12) | slice | ee 29 55 9f
