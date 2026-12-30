@@ -19,6 +19,7 @@
 // The encoder is integer-only (g726_enc.h), so it adds no float-ABI need;
 // the unit's binary must stay softfp (see README, How to Build).
 #include "audio/audio.h"
+#include "audio/decide.h"
 #include "audio/sei.h"
 #include "audio/wind.h"
 #include "camera/pipeline.h"
@@ -91,10 +92,11 @@ _Static_assert(sizeof(struct audio_frame) == 0x30, "audio_frame");
 _Static_assert(sizeof(struct ai_get_frame) == 0x78, "ai_get_frame");
 
 // Who wants the sound, and how: a stock ground its fmt 3 packets (cmd 0x2b),
-// a kestrel-gnd the video's SEI (KA_CMD_AUDIO, audio/sei.c). One capture
-// serves both.
-#define WANT_PACKETS 1
-#define WANT_VIDEO   2
+// a kestrel-gnd the video's SEI (KA_CMD_AUDIO, audio/sei.c). One capture,
+// one way at a time: the video's sound before the packets (audio_mode,
+// audio/decide.h).
+#define WANT_PACKETS AUDIO_WANT_PACKETS
+#define WANT_VIDEO   AUDIO_WANT_VIDEO
 static volatile int want;
 static volatile int wind_want;   // the wind filter (KA_CMD_AUDIO bit 1, audio/wind.h)
 static pthread_t thread;
@@ -113,9 +115,9 @@ static void *mmz_mmap(uint32_t phys, uint32_t size, uint32_t *map_len)
     return (uint8_t *)base + off;
 }
 
-// One enable session: init AI like stock, capture/encode/send until what is
-// wanted changes, then tear down in stock order. Returns 0 when that changed,
-// -1 on an error.
+// One enable session: init AI like stock, capture/encode/send until the way
+// it is wanted (audio_mode) changes, then tear down in stock order. Returns 0
+// when that changed, -1 on an error.
 //
 // For the packets alone the microphone is read as stock reads it, 1024
 // samples at a time. For the video that is 128 ms too slow - the sound would
@@ -200,14 +202,21 @@ static int audio_session(int mode)
         uint32_t wind_said = 0;
         audio_sei_reset();
         rc = 0;
-        while (want == mode) {
+        while (audio_mode(want) == mode) {
             struct ai_get_frame g;
             memset(&g, 0, sizeof(g));
             g.milli_sec = 200;
+            errno = 0;                         // this call's own, not what an earlier one left
+            const uint64_t t_ask = mono_us();
             int r = ioctl(aifd, AI_GET_FRAME, &g);
             if (r != 0) {
-                if (r == (int)0xa0158016 || errno == ETIMEDOUT || errno == EAGAIN)
+                if (audio_frame_again(r, errno)) {
+                    // None yet, which the driver says after waiting its 200 ms.
+                    // Said at once, the wait is here: never a tight loop
+                    // beside the encoder, whatever the driver does.
+                    if (mono_us() - t_ask < 5000) usleep(10000);
                     continue;
+                }
                 printf("audio: get_frame -> %d errno=%d, stopping\n", r, errno);
                 rc = -1;
                 break;
@@ -304,7 +313,7 @@ static void *audio_thread(void *arg)
 {
     (void)arg;
     for (;;) {
-        const int mode = want;
+        const int mode = audio_mode(want);
         // Still wanted after an error: again in a second. What is wanted
         // changed: again at once, the new way.
         if (mode && audio_session(mode) && want) sleep(1);
@@ -323,9 +332,16 @@ static void set_want(int bit, int on)
     pthread_mutex_lock(&mtx);
     want = on ? want | bit : want & ~bit;
     if (want && !thread_running) {
-        thread_running = 1;
-        pthread_create(&thread, NULL, audio_thread, NULL);
-        pthread_detach(thread);
+        // No thread (no memory for its stack): not marked as running, so the
+        // next word from a ground tries again. (Set after the thread is
+        // made: it touches thread_running only with this lock, held here.)
+        const int e = pthread_create(&thread, NULL, audio_thread, NULL);
+        if (e == 0) {
+            thread_running = 1;
+            pthread_detach(thread);
+        } else {
+            printf("audio: no capture thread (pthread_create: %d)\n", e);
+        }
     }
     pthread_mutex_unlock(&mtx);
 }

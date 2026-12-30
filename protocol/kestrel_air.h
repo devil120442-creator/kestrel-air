@@ -111,7 +111,8 @@
                                // arrives with the picture taken at the same moment. An air unit
                                // with a microphone says audio=1 in its info. Off until a ground
                                // says so, and again when the link drops. Stock's own switch
-                               // (cmd 0x2b: fmt 3 packets on port 2) is apart from it.
+                               // (cmd 0x2b: fmt 3 packets on port 2) is apart from it, and
+                               // sends no packets while this one is on.
                                // Bit 1: its wind filter (src/audio/wind.h) on that sound
 
 // ---- the video packet ----------------------------------------------------------

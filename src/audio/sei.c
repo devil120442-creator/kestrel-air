@@ -7,7 +7,8 @@
 //    0..15  "kestrel-air-AUD1"
 //   16      1, the layout's version
 //   17      flags: 1 = sound was lost before this message (the pictures
-//           stopped for longer than is kept here, or a message did not fit)
+//           stopped for longer than is kept here, a message did not fit, or
+//           it was too old for any picture)
 //   18..19  u16 LE: the picture's number
 //   20..27  u64 LE: the picture's capture time, us (KA_H_PTS)
 //   28      the codec: 3 = G.726 at 24 kbit/s, 8 kHz mono, 3-bit codes packed
@@ -33,6 +34,7 @@
 #define BLOCK_BYTES (AUDIO_SEI_BLOCK * 3 / 8)
 #define KEPT 64          // blocks kept for a picture to take: 640 ms
 #define MSG_BLOCKS 16    // blocks a message takes: 160 ms, 480 bytes
+#define STALE_US 1000000 // sound this much older than a picture is not sent with it
 
 _Static_assert(AUDIO_SEI_BLOCK % 8 == 0, "a block is whole bytes of 3-bit codes");
 
@@ -88,7 +90,16 @@ uint32_t audio_sei(uint8_t *dst, uint32_t room, uint64_t pts, uint16_t pic) {
     pthread_mutex_lock(&mtx);
     // Sound older than a message holds is late by now: the newest only.
     if (produced - consumed > MSG_BLOCKS) { consumed = produced - MSG_BLOCKS; lost = 1; }
-    while (consumed < produced) take[n++] = kept[consumed++ % KEPT];
+    while (consumed < produced) {
+        const block_t *b = &kept[consumed++ % KEPT];
+        // Sound a second older than the picture is no picture's. It is what
+        // a capture left when it ended with the link: the next link's first
+        // picture met it here, minutes old, and carried it to a ground that
+        // had asked for none. (The last blocks before an ordinary "off" are
+        // a few ms old at the next picture, and still go.)
+        if (pts > b->t + STALE_US) { lost = 1; continue; }
+        take[n++] = *b;
+    }
     flags = lost;
     lost = 0;
     pthread_mutex_unlock(&mtx);

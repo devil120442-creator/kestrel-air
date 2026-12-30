@@ -200,7 +200,7 @@ static int16_t g726_step(g726_enc_t*s, unsigned code, int32_t*se_out, int32_t*y_
         const uint32_t mag = srs == 0 ? sr : ((65536u - sr) & 32767u);
         s->sr1_ = float11(srs, mag);                              // FLOATB
     }
-    int32_t pcm = (int32_t)(int16_t)sr << 2;
+    int32_t pcm = (int32_t)(int16_t)sr * 4;   // (not << 2: undefined on a negative value)
     if (pcm > 32767) pcm = 32767;
     if (pcm < -32768) pcm = -32768;
     return (int16_t)pcm;

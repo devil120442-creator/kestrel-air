@@ -17,5 +17,6 @@ void audio_sei_reset(void);
 void audio_sei_push(const int16_t *pcm, uint64_t t_us);
 // The blocks that came since the last call, as one SEI NAL unit to go after
 // the last slice of picture `pic` (captured at `pts`), after every other SEI.
-// Returns the bytes written, 0 for none. From the video thread.
+// Blocks captured more than a second before the picture are dropped, not
+// sent. Returns the bytes written, 0 for none. From the video thread.
 uint32_t audio_sei(uint8_t *dst, uint32_t room, uint64_t pts, uint16_t pic);

@@ -7,8 +7,33 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "audio/decide.h"
 #include "audio/g726_enc.h"
 #include "audio/sei.h"
+
+// One way at a time (audio/decide.h): the video's sound before stock's
+// packets, never both from one capture.
+static void test_audio_mode(void) {
+    CHECK(audio_mode(0) == 0);
+    CHECK(audio_mode(AUDIO_WANT_PACKETS) == AUDIO_WANT_PACKETS);
+    CHECK(audio_mode(AUDIO_WANT_VIDEO) == AUDIO_WANT_VIDEO);
+    CHECK(audio_mode(AUDIO_WANT_PACKETS | AUDIO_WANT_VIDEO) == AUDIO_WANT_VIDEO);
+}
+
+// A read of the microphone that gave no frame (audio/decide.h): asked again
+// on the driver's own "none yet" and on this call's timeout, on nothing else.
+static void test_audio_frame_again(void) {
+    CHECK(audio_frame_again(AUDIO_AI_NO_FRAME, 0));
+    CHECK(audio_frame_again(-1, ETIMEDOUT));
+    CHECK(audio_frame_again(-1, EAGAIN));
+    CHECK(!audio_frame_again(-1, EIO));
+    CHECK(!audio_frame_again(-1, 0));
+    // Another code of the driver's: errno is not this call's then. With an
+    // earlier call's EAGAIN still in it, that was "none yet" for ever.
+    CHECK(!audio_frame_again((int)0xa0158005, EAGAIN));
+    CHECK(!audio_frame_again((int)0xa0158005, ETIMEDOUT));
+    CHECK(!audio_frame_again(1, EAGAIN));
+}
 
 // The sound in the video (audio/sei.c): one SEI NAL unit with what was pushed
 // since the last, in order, the encoder running on from block to block.
@@ -107,10 +132,88 @@ static void test_audio_sei(void) {
     size = sei_body(nal, n, body);
     CHECK(rd32(body + 29) == 0 && body[17] == 0);
     CHECK(memcmp(body + 39, want, 30) == 0);
+
+    // What a capture left when it ended with the link is no later picture's:
+    // the next link's first picture, two seconds on, takes none of it, and
+    // it does not wait for another. Sound that comes after says some was lost.
+    audio_sei_push(pcm, 5000000);
+    audio_sei_push(pcm + AUDIO_SEI_BLOCK, 5010000);
+    CHECK(audio_sei(nal, sizeof(nal), 7000000, 14) == 0);
+    CHECK(audio_sei(nal, sizeof(nal), 7016667, 15) == 0);
+    audio_sei_push(pcm, 7020000);
+    n = audio_sei(nal, sizeof(nal), 7033333, 16);
+    size = sei_body(nal, n, body);
+    CHECK(size == 39 + 30 && body[17] == 1);
+    CHECK(rd32(body + 29) == 240);
+    CHECK((int32_t)rd32(body + 33) == 7020000 - 7033333);
+
+    // Just under a second old still goes, unmarked: a picture after a stall.
+    audio_sei_push(pcm, 8000000);
+    n = audio_sei(nal, sizeof(nal), 8999999, 17);
+    size = sei_body(nal, n, body);
+    CHECK(size == 39 + 30 && body[17] == 0);
+    CHECK(rd32(body + 29) == 320);
+
+    // Old and new at one picture: the new alone, and marked.
+    audio_sei_push(pcm, 9000000);
+    audio_sei_push(pcm, 10500000);
+    n = audio_sei(nal, sizeof(nal), 10510000, 18);
+    size = sei_body(nal, n, body);
+    CHECK(size == 39 + 30 && body[17] == 1);
+    CHECK(rd32(body + 29) == 480);
+    CHECK((int32_t)rd32(body + 33) == -10000);
+}
+
+// A tone through the encoder and back through the decoder's update, the
+// g726_step both ends share: a second of 440 Hz (by an integer recurrence, so
+// every machine has the same samples), then a full-scale square that takes
+// the decoded sound to its limits. The two sums pin every code and every
+// decoded sample; they were taken before the decoded sample's `<< 2` (on a
+// negative value: undefined) became `* 4`, which had to change neither.
+static uint32_t fnv1a(uint32_t h, uint32_t v) {
+    for (int i = 0; i < 4; i++) { h ^= (v >> (8 * i)) & 255u; h *= 16777619u; }
+    return h;
+}
+static void test_g726_round_trip(void) {
+    g726_enc_t enc, dec;
+    g726_enc_reset(&enc);
+    g726_enc_reset(&dec);
+    int32_t y1 = 2710, y2 = 0;          // y[n] = 2 cos(w) y[n-1] - y[n-2], peak 8000
+    uint32_t codes = 2166136261u, sound = 2166136261u;
+    int64_t sig = 0, err = 0;
+    int below = 0, at_limit = 0;
+    for (int n = 0; n < 10000; n++) {
+        int16_t x;
+        if (n < 8000) {
+            x = (int16_t)y2;
+            const int32_t y = (int32_t)(((int64_t)30831 * y1) / 16384) - y2;
+            y2 = y1;
+            y1 = y;
+        } else {
+            x = (n / 50) % 2 ? 32767 : -32768;
+        }
+        const unsigned c = g726_encode_sample(&enc, x);
+        const int16_t r = g726_step(&dec, c, NULL, NULL);
+        codes = fnv1a(codes, c);
+        sound = fnv1a(sound, (uint32_t)(int32_t)r);
+        if (r < 0) below++;
+        if (r == 32767 || r == -32768) at_limit++;
+        if (n >= 800 && n < 8000) {      // the tone, once the encoder has settled
+            sig += (int64_t)x * x;
+            err += (int64_t)(x - r) * (x - r);
+        }
+    }
+    CHECK(codes == 0x3604a122u);
+    CHECK(sound == 0x00505661u);
+    CHECK(below == 4983 && at_limit == 827);   // negative samples and the limits were both met
+    CHECK(sig > 2000 * err);                   // the tone comes back 33 dB over its error (37 measured)
 }
 
 void test_audio(void) {
+    test_audio_mode();
+    test_audio_frame_again();
     test_audio_sei();
+    test_g726_round_trip();
     int16_t pcm[512];
     for (int i = 0; i < 512; i++) pcm[i] = (int16_t)(((i * 37) % 2000 - 1000) * 8);
 
