@@ -215,6 +215,14 @@ it; the Lite and the AR9311 backend ignore the command. A ground needs
 the matching receive/decode side to record it; without one the packets
 are simply not used.
 
+A kestrel-gnd asks for the sound in the video instead (`KA_CMD_AUDIO`, to
+a unit whose info says `audio=1`): the microphone is then read 10 ms at
+a time, and what was captured since the last picture rides after that
+picture as SEI (`src/audio/sei.c` has the message), the same G.726 codes.
+The sound arrives with the picture taken at the same moment, so a ground
+has nothing to line up and the sound is no later than the video. It
+takes some 50 kbit/s of the link at 60 pictures a second.
+
 ## License
 GPL-3.0 ([LICENSE](LICENSE)), with an additional permission to combine
 kestrel-air with the Hi3516CV610 SDK's libraries

@@ -19,6 +19,7 @@
 // The encoder is integer-only (g726_enc.h), so it adds no float-ABI need;
 // the unit's binary must stay softfp (see README, How to Build).
 #include "audio/audio.h"
+#include "audio/sei.h"
 #include "ground/ground.h"
 #include "unit/model.h"
 #include "common/clock.h"
@@ -36,6 +37,8 @@
 
 #ifdef KA_PLATFORM_AR9311
 void audio_set_enabled(int chn, int en) { (void)chn; (void)en; }
+void audio_set_video(int on) { (void)on; }
+int audio_has_mic(void) { return 0; }
 #else
 #include "audio/g726_enc.h"
 
@@ -85,7 +88,12 @@ _Static_assert(sizeof(struct aio_attr) == 0x28, "aio_attr");
 _Static_assert(sizeof(struct audio_frame) == 0x30, "audio_frame");
 _Static_assert(sizeof(struct ai_get_frame) == 0x78, "ai_get_frame");
 
-static volatile int want_on;
+// Who wants the sound, and how: a stock ground its fmt 3 packets (cmd 0x2b),
+// a kestrel-gnd the video's SEI (KA_CMD_AUDIO, audio/sei.c). One capture
+// serves both.
+#define WANT_PACKETS 1
+#define WANT_VIDEO   2
+static volatile int want;
 static pthread_t thread;
 static int thread_running;
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
@@ -102,10 +110,18 @@ static void *mmz_mmap(uint32_t phys, uint32_t size, uint32_t *map_len)
     return (uint8_t *)base + off;
 }
 
-// One enable session: init AI like stock, capture/encode/send until
-// disabled, then tear down in stock order. Returns on disable or error.
-static void audio_session(void)
+// One enable session: init AI like stock, capture/encode/send until what is
+// wanted changes, then tear down in stock order. Returns 0 when that changed,
+// -1 on an error.
+//
+// For the packets alone the microphone is read as stock reads it, 1024
+// samples at a time. For the video that is 128 ms too slow - the sound would
+// reach the ground that much after its picture - so it is read 10 ms at a
+// time (80 samples, the least the AI device takes), or the next size up the
+// device accepts.
+static int audio_session(int mode)
 {
+    int rc = -1;
     int sysfd = open("/dev/sys", O_RDWR);
     int abfd = open("/dev/ab", O_RDWR);
     int aifd = open("/dev/ai", O_RDWR);
@@ -120,7 +136,19 @@ static void audio_session(void)
     int gchn = 0;
     ioctl(aifd, AI_BIND_CHN, &gchn);
     struct aio_attr attr = {8000, 1, 0, 0, 0, 5, 1024, 1, 1, 0};
-    if (ioctl(aifd, AI_SET_DEV_ATTR, &attr)) {
+    if (mode & WANT_VIDEO) {
+        static const uint32_t points[] = {80, 160, 320, 1024};
+        int set = -1;
+        for (unsigned i = 0; i < sizeof(points) / sizeof(points[0]) && set; i++) {
+            attr.point_num_per_frame = points[i];
+            attr.frame_num = points[i] < 1024 ? 10 : 5;
+            set = ioctl(aifd, AI_SET_DEV_ATTR, &attr);
+        }
+        if (set) {
+            printf("audio: set_dev_attr failed errno=%d\n", errno);
+            goto out_exit;
+        }
+    } else if (ioctl(aifd, AI_SET_DEV_ATTR, &attr)) {
         printf("audio: set_dev_attr failed errno=%d\n", errno);
         goto out_exit;
     }
@@ -149,7 +177,9 @@ static void audio_session(void)
     ioctl(aifd, AI_DISABLE_DEV, NULL);
     ioctl(aifd, AI_ENABLE_DEV, NULL);
     ioctl(aifd, AI_ENABLE_CHN, NULL);
-    printf("audio: capture on (pool phys=0x%x size=%u)\n", pool_phys, pool_size);
+    printf("audio: capture on, %u samples at a time%s%s (pool phys=0x%x size=%u)\n",
+           attr.point_num_per_frame, mode & WANT_PACKETS ? ", fmt 3 packets" : "",
+           mode & WANT_VIDEO ? ", in the video" : "", pool_phys, pool_size);
 
     {
         g726_enc_t enc;
@@ -159,7 +189,12 @@ static void audio_session(void)
         uint8_t seq = 0;
         uint64_t pkts = 0, samples_sent = 0;
         uint32_t pts0_ms = mono_ms32();
-        while (want_on) {
+        int16_t blk[AUDIO_SEI_BLOCK];      // for the video: 10 ms blocks, whatever the read's size
+        int blk_have = 0;
+        uint64_t blk_t = 0, blocks = 0;
+        audio_sei_reset();
+        rc = 0;
+        while (want == mode) {
             struct ai_get_frame g;
             memset(&g, 0, sizeof(g));
             g.milli_sec = 200;
@@ -168,6 +203,7 @@ static void audio_session(void)
                 if (r == (int)0xa0158016 || errno == ETIMEDOUT || errno == EAGAIN)
                     continue;
                 printf("audio: get_frame -> %d errno=%d, stopping\n", r, errno);
+                rc = -1;
                 break;
             }
             struct audio_frame *f = &g.frm;
@@ -177,7 +213,20 @@ static void audio_session(void)
                 const int16_t *src = (const int16_t *)((uint8_t *)pool_virt +
                                                        (f->phys_addr[0] - pool_phys));
                 uint32_t nsamp = len / 2;
-                for (uint32_t i = 0; i < nsamp; i++) {
+                // The read returns with its last sample just captured: each
+                // sample's own time counts back from now, 125 us apiece.
+                const uint64_t t_end = mono_us();
+                for (uint32_t i = 0; i < nsamp && (mode & WANT_VIDEO); i++) {
+                    if (!blk_have) blk_t = t_end - (uint64_t)(nsamp - i) * 125;
+                    blk[blk_have++] = src[i];
+                    if (blk_have == AUDIO_SEI_BLOCK) {
+                        audio_sei_push(blk, blk_t);
+                        blk_have = 0;
+                        if (++blocks == 1 || blocks % 3000 == 0)
+                            printf("audio: %llu blocks to the video\n", (unsigned long long)blocks);
+                    }
+                }
+                for (uint32_t i = 0; i < nsamp && (mode & WANT_PACKETS); i++) {
                     pcm[have++] = src[i];
                     if (have == 512) {
                         uint8_t pkt[8 + 192];
@@ -200,7 +249,8 @@ static void audio_session(void)
             rel.frm = *f;
             ioctl(aifd, AI_RELEASE_FRAME, &rel);
         }
-        printf("audio: capture off (%llu packets)\n", (unsigned long long)pkts);
+        printf("audio: capture off (%llu packets, %llu blocks to the video)\n",
+               (unsigned long long)pkts, (unsigned long long)blocks);
     }
 
     ioctl(aifd, AI_DISABLE_CHN, NULL);
@@ -218,32 +268,52 @@ out_close:
     if (aifd >= 0) close(aifd);
     if (abfd >= 0) close(abfd);
     if (sysfd >= 0) close(sysfd);
+    return rc;
 }
 
 static void *audio_thread(void *arg)
 {
     (void)arg;
-    while (want_on) {
-        audio_session();
-        if (want_on) sleep(1);   // error path: retry while still wanted
+    for (;;) {
+        const int mode = want;
+        // Still wanted after an error: again in a second. What is wanted
+        // changed: again at once, the new way.
+        if (mode && audio_session(mode) && want) sleep(1);
+        pthread_mutex_lock(&mtx);
+        if (!want) {                       // looked at with the lock held: a
+            thread_running = 0;            // word that came just now starts a
+            pthread_mutex_unlock(&mtx);    // new thread, or finds this one
+            return NULL;
+        }
+        pthread_mutex_unlock(&mtx);
     }
-    pthread_mutex_lock(&mtx);
-    thread_running = 0;
-    pthread_mutex_unlock(&mtx);
-    return NULL;
 }
 
-void audio_set_enabled(int chn, int en)
+static void set_want(int bit, int on)
 {
-    printf("ground: audio chn %d on %d\n", chn, en);
-    if (!model_lite_plus()) return;   // Lite has an IMU, no microphone
     pthread_mutex_lock(&mtx);
-    want_on = en != 0;
-    if (want_on && !thread_running) {
+    want = on ? want | bit : want & ~bit;
+    if (want && !thread_running) {
         thread_running = 1;
         pthread_create(&thread, NULL, audio_thread, NULL);
         pthread_detach(thread);
     }
     pthread_mutex_unlock(&mtx);
+}
+
+int audio_has_mic(void) { return model_lite_plus(); }   // the Lite has an IMU there, no microphone
+
+void audio_set_enabled(int chn, int en)
+{
+    printf("ground: audio chn %d on %d\n", chn, en);
+    if (!audio_has_mic()) return;
+    set_want(WANT_PACKETS, en != 0);
+}
+
+void audio_set_video(int on)
+{
+    if (!audio_has_mic()) return;
+    if (on >= 0) printf("ground: audio in the video %d\n", on);
+    set_want(WANT_VIDEO, on > 0);
 }
 #endif

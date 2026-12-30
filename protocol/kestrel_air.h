@@ -63,7 +63,8 @@
 // runs - those of modes, or the stock four and its 864p ones - the share of its
 // sensor's width the picture shows, percent: "WxH@fps:P" comma-separated, as
 // modes names them; 100 the whole width, scaled or not, less a centred window
-// or crop; a mode it does not know is left out), run (a number new
+// or crop; a mode it does not know is left out), audio=1 (it has a microphone
+// and takes KA_CMD_AUDIO), run (a number new
 // each time kestrel-air starts: a ground sends its settings again when it
 // changes). A key may be missing; a ground that does not know one skips it.
 #define KA_MSG_INFO 0x50
@@ -104,6 +105,13 @@
                                // polled answer in the video's SEI with its own time. An air unit
                                // that takes it says ar=1 in its info. Off until a ground says
                                // so, and again when the link drops
+#define KA_CMD_AUDIO    0x48   // u8: the microphone's sound in the video (1) or not (0): what
+                               // was captured since the last picture, after that picture as SEI
+                               // ("kestrel-air-AUD1", src/audio/sei.c has the message) - it
+                               // arrives with the picture taken at the same moment. An air unit
+                               // with a microphone says audio=1 in its info. Off until a ground
+                               // says so, and again when the link drops. Stock's own switch
+                               // (cmd 0x2b: fmt 3 packets on port 2) is apart from it
 
 // ---- the video packet ----------------------------------------------------------
 // 00 00 00 01 | header (42) | extras (12) | slice | ee 29 55 9f

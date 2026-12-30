@@ -7,3 +7,10 @@
 // thread (audio.c). No-op on units without a microphone: the Lite (it has
 // the camera IMU instead) and the AR9311 backend.
 void audio_set_enabled(int chn, int en);
+// Ours (KA_CMD_AUDIO): the same sound in the video, after each picture as SEI
+// (audio/sei.h), for a kestrel-gnd - no later than the picture it goes with.
+// on: what the ground said, 1 or 0; -1 when the link drops: off until a
+// ground says so again.
+void audio_set_video(int on);
+// A unit with a microphone: its info says audio=1.
+int audio_has_mic(void);

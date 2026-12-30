@@ -15,6 +15,8 @@
 #include "video/internal.h"
 #include "video/ring.h"
 #include "video/stats.h"
+#include "audio/audio.h"
+#include "audio/sei.h"
 #include "camera/camlock.h"
 #include "camera/image.h"
 #include "imu/imu.h"
@@ -311,6 +313,10 @@ static void *read_thread(void *arg) {
         // And the flight controller's answers that came meanwhile, each with its own time.
         if (f.frame_end && plen + 512 < PKT_MAX - HDR - EXT - 4)
             plen += fc_sei(payload + plen, PKT_MAX - HDR - EXT - 4 - plen, f.pts, seq);
+        // And the microphone's sound since the last picture (KA_CMD_AUDIO), after all else:
+        // a ground cuts it off the picture's end.
+        if (f.frame_end && plen + 512 < PKT_MAX - HDR - EXT - 4)
+            plen += audio_sei(payload + plen, PKT_MAX - HDR - EXT - 4 - plen, f.pts, seq);
 
         uint32_t now = raw_ms();
         uint8_t *h = pkt + 4;
@@ -631,6 +637,7 @@ void video_link(int up) {
     // the link finds next asks again (video_strips_link).
     video_strips_link(up);
     if (!up) fc_set_ar(-1);    // likewise what it said of the AR gates (KA_CMD_AR)
+    if (!up) audio_set_video(-1);   // and of the sound in the video (KA_CMD_AUDIO)
 }
 
 int video_start(void) {
