@@ -9,6 +9,7 @@
 #include "camera/pipeline.h"
 #include "camera/aspect.h"
 #include "backends/ar9311/camera.h"
+#include "backends/ar9311/early.h"
 #include "app/state.h"
 #include "app/settings.h"
 #include "app/config.h"
@@ -503,19 +504,12 @@ int venc_create(int kbps) {
 		unsigned depth = 0;
 		FILE *d = fopen("/sys/module/ar_cvisp/parameters/depth", "r");
 		if (d) { if (fscanf(d, "%u", &depth) != 1) depth = 0; fclose(d); }
-		// Row 768 of 1080, as far down the picture at another height (512 of 720).
-		early_row = (int)f->height * 64 / 90;
 		uint32_t line = 0, rows = 0, exp = 0;
-		if (depth != 1 || ar9311_sensor_timing(&line, &rows, &exp)) early_row = 0;
-		// 4:3 is fewer columns for the same rows, so the encoder is through it
-		// sooner while the camera writes no faster: it starts later, to end 2.2
-		// ms behind the camera's last row, as at 1080p (6.3 us a row of 1920).
-		// By calculation: not looked at on a unit yet.
-		else if (aspect_is_4x3(width, height)) {
-			const int row_us = (int)((uint64_t)line * rows / f->height / 1000000);
-			const int spare = (int)(63u * enc_w / 1920 * (unsigned)height / 10) - 2200;
-			early_row = (int)crop_y + height - 1 - (spare > 0 && row_us > 0 ? spare / row_us : 0);
-		}
+		// Row 768 of 1080; later in 4:3 and where the picture is scaled
+		// (early.h). 0 where a buffer comes whole.
+		if (depth == 1 && !ar9311_sensor_timing(&line, &rows, &exp))
+			early_row = early_start_row(line, rows, (int)f->height, (int)crop_y, width, height, aspect_is_4x3(width, height));
+		else early_row = 0;
 		if (early_row) early_row = env_int("KA_EARLY_ROW", early_row);
 		if (early_row < 0 || early_row >= (int)f->height) early_row = 0;
 		land_us = (uint32_t)((uint64_t)line * rows / 1000000) + 200;   // 16.2 ms at 1080p60
