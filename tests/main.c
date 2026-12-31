@@ -22,6 +22,7 @@ int main(void) {
     test_fov();
     test_aspect();
     test_early();
+    test_antiflicker();
     test_wiring();
     test_thermal();
     test_audio();
