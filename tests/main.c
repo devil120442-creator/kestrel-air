@@ -21,6 +21,7 @@ int main(void) {
     test_camlock();
     test_fov();
     test_aspect();
+    test_antiflicker();
     test_wiring();
     test_thermal();
     test_audio();

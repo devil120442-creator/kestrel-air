@@ -426,7 +426,7 @@ typedef enum {
 
 typedef struct {
     td_bool enable;
-    uint8_t frequency;                     // the mains frequency, 50 or 60
+    uint8_t frequency;                     // the mains frequency
     uint8_t rsv_5[3];
     uint32_t mode;                         // ot_isp_antiflicker_mode
 } ot_isp_antiflicker;

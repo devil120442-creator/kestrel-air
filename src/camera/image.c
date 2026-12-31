@@ -20,6 +20,7 @@
 
 #include "sdk/cv610.h"
 #include "app/config.h"
+#include "camera/antiflicker.h"
 #include "camera/pipeline.h"
 
 #define PIPE 0
@@ -180,6 +181,9 @@ static void route_apply_locked(void) {
 // The auto mode alone never lengthens: the bins' routes reach 4x gain at
 // 1 ms before they lengthen the exposure, so indoors at 100 fps it sat at
 // 1.3 ms and every light beat in the picture (a Lite+, 2026-12-01).
+// The normal mode never lets go of a half-period longer than the longest
+// exposure it has, so it gets one that fits (camera/antiflicker.h), from the
+// route's end, the Max Exposure and the rate: set again when any changes.
 // Under route_mtx.
 #define SUBFLICKER_LUMA 50      // the vendor's own default; 10 let a lit room go
 static void antiflicker_apply_locked(void) {
@@ -188,10 +192,17 @@ static void antiflicker_apply_locked(void) {
         printf("image: anti-flicker: the AE's attributes could not be read\n");
         return;
     }
-    a.antiflicker.enable = antiflicker_hz ? 1 : 0;
-    a.antiflicker.frequency = (uint8_t)(antiflicker_hz ? antiflicker_hz : 50);
+    unsigned route_us = 0;
+    for (unsigned i = 0; i < bin_route.total_num; i++)
+        if (bin_route.route_node[i].int_time > route_us) route_us = bin_route.route_node[i].int_time;
+    const unsigned longest = antiflicker_longest_us(route_us, image_max_exposure_us, fps);
+    const int hz = antiflicker_hz_for(antiflicker_hz, longest);
+    if (hz != antiflicker_hz)
+        printf("image: anti-flicker: %d Hz does not fit in the longest exposure, %u us: %d Hz set\n", antiflicker_hz, longest, hz);
+    a.antiflicker.enable = hz ? 1 : 0;
+    a.antiflicker.frequency = (uint8_t)(hz ? hz : 50);
     a.antiflicker.mode = OT_ISP_ANTIFLICKER_NORMAL_MODE;
-    a.subflicker.enable = antiflicker_hz ? 1 : 0;
+    a.subflicker.enable = hz ? 1 : 0;
     a.subflicker.luma_diff = SUBFLICKER_LUMA;
     if (ss_mpi_isp_set_exposure_attr(PIPE, &a) != 0) printf("image: anti-flicker: the AE refused it\n");
 }
@@ -467,7 +478,10 @@ int image_set_max_exposure(unsigned us) {
     if (us != image_max_exposure_us) {
         image_max_exposure_us = us;
         printf("image: exposure capped at %u us%s\n", us, us ? ", the gain making up the rest" : " - none, the bin's own");
-        if (have_route && isp_running) route_apply_locked();
+        if (have_route && isp_running) {
+            route_apply_locked();
+            antiflicker_apply_locked();
+        }
     }
     pthread_mutex_unlock(&route_mtx);
     return 0;
