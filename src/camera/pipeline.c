@@ -73,13 +73,26 @@ static const camera_sensor *sns = &sensors[0];
 #define OS02K10    (&sensors[1])
 #define PS5280     (&sensors[2])
 static camera_wiring wire = WIRING_LITE;   // where the sensor found is, set with sns
+static int wire_swapped;                   // the other lanes, tried without pictures (picwatch.h)
+static int sns_found;                      // the sensor answered, not only assumed
 static void sensor_use(const camera_sensor *c) {
     sns = c;
-    wire = wiring_of(model_gt_pro() || model_board_type() == 4722, c == PS5280);
+    wire = wiring_of(wiring_on_dev0(model_gt_pro(), model_board_type(), env_int("KA_BOARD_VER", 0)), c == PS5280);
+    if (wire_swapped) wire = wiring_swapped(wire);
     const char *w = getenv("KA_CAM_WIRING");   // bench
     if (w && !wiring_parse(w, &wire)) printf("camera: KA_CAM_WIRING=%s not understood\n", w);
 }
 const char *camera_sensor_name(void) { return sns->name; }
+int camera_sensor_found(void) { return sns_found; }
+// Only the Nexus X5 is known with its camera on either.
+int camera_can_swap_wiring(void) {
+    return model_board_type() == WIRING_NEXUS && sns != PS5280 && !getenv("KA_CAM_WIRING");
+}
+void camera_swap_wiring(void) {
+    wire_swapped = !wire_swapped;
+    sensor_use(sns);
+    printf("camera: now on MIPI device %d, lanes %d,%d\n", wire.dev, wire.lanes[0], wire.lanes[1]);
+}
 int camera_sensor_type(void) { return sns->type; }
 int camera_sensor_angle_tuning(void) { return sns->angle_tuning; }
 int camera_sensor_60fps(void) { return sns == PS5280; }
@@ -108,6 +121,13 @@ static int sns_w = 1920, sns_h = 1080;
             return _r; \
         } \
     } while (0)
+
+// The frame interrupts since the pipeline was made; /proc/umap/vi has them as int_cnt.
+long camera_pictures(void) {
+    ot_vi_pipe_status st;
+    memset(&st, 0, sizeof(st));
+    return ss_mpi_vi_query_pipe_status(VI_PIPE, &st) == TD_SUCCESS ? (long)(st.interrupt_cnt & 0x7fffffff) : -1;
+}
 
 static short out_w, out_h;
 static int fps;
@@ -363,10 +383,12 @@ static int sensor_detect(void) {
             if (sensors[i].gt_pro == gt && sensor_is(fd, &sensors[i])) {
                 close(fd);
                 sensor_use(&sensors[i]);
+                sns_found = 1;
                 return 1;
             }
     fprintf(stderr, "camera: an image sensor kestrel-air does not know, or none\n");
     close(fd);
+    sns_found = 0;
     return 0;
 }
 

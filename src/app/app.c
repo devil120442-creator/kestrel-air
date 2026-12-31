@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include "camera/pipeline.h"
+#include "camera/picwatch.h"
 #include "radio/radio.h"
 #include "app/config.h"
 #include "app/settings.h"
@@ -53,7 +54,7 @@ static void ready(int available) {
 static int flying(void) { return fc_flying(); }
 
 // The radio's hooks into the encoder, which exists only with a camera.
-static int no_camera(void) { return atomic_load(&shared.camera_failed) || atomic_load(&shared.camera_hot); }
+static int no_camera(void) { return atomic_load(&shared.camera_failed) || atomic_load(&shared.camera_hot) || atomic_load(&shared.camera_rewire); }
 static void set_bitrate(int kbps) { if (!no_camera()) video_set_bitrate(kbps); }
 static int tgt_fps(void) { return no_camera() ? 0 : video_tgt_fps(); }
 
@@ -109,6 +110,12 @@ int app_set_sensor_res(int w, int h, int fps, int angle) {
     if (atomic_load(&shared.camera_hot)) {
         pthread_mutex_unlock(&camera_mtx);
         puts("app: the camera is off for heat: the new output size when it is back");
+        return 0;
+    }
+    // Down on its other lanes (camera_watch): likewise.
+    if (atomic_load(&shared.camera_rewire)) {
+        pthread_mutex_unlock(&camera_mtx);
+        puts("app: the camera is down: the new output size when it is back");
         return 0;
     }
     // None yet: app_run's retry brings it up in the stored settings.
@@ -168,10 +175,82 @@ static int thermal_camera_on(void) {
         camera_set_sensor_angle(angle);   // the drivers are new: their mirror and flip too
         video_set_format(w, h, f, sf);
         image_restart(sf, angle);
+        atomic_store(&shared.camera_rewire, 0);   // up, whatever it was down for
         atomic_store(&shared.camera_hot, 0);
     }
     pthread_mutex_unlock(&camera_mtx);
     return r;
+}
+
+// The camera down for its other lanes, and up again in the output size the
+// ground last set, as for heat (above). While it stays down (camera_rewire)
+// it is tried again every CAMERA_RETRY_S.
+static int camera_rewired(int swap) {
+    int w = cfg_get("ch0_width", 1920), h = cfg_get("ch0_height", 1080), f = cfg_get("ch0_fps", 120);
+    const int angle = cfg_get("angle", 0);
+    app_ch0_remap(&w, &h, &f);
+    const int sf = platform_sensor_fps(f);
+    pthread_mutex_lock(&camera_mtx);
+    atomic_store(&shared.camera_rewire, 1);
+    for (int i = 0; i < 200 && atomic_load(&shared.venc_running); i++) usleep(10000);
+    if (atomic_load(&shared.venc_running)) {    // the encoder did not stop: left as it is
+        atomic_store(&shared.camera_rewire, 0);
+        pthread_mutex_unlock(&camera_mtx);
+        return -1;
+    }
+    image_pause();
+    camera_pipeline_destroy();
+    camera_system_deinit();
+    if (swap) camera_swap_wiring();
+    camera_set_sensor_angle(angle);
+    camera_set_low_delay_lines(video_low_delay_lines());
+    const int r = camera_pipeline_create(0, w, h, (char)sf, 0);
+    if (!r) {
+        video_set_format(w, h, f, sf);
+        image_restart(sf, angle);
+        atomic_store(&shared.camera_rewire, 0);
+    }
+    pthread_mutex_unlock(&camera_mtx);
+    return r;
+}
+
+// Once a second, with a camera pipeline: whether pictures come in, said in the
+// log, by the LEDs and in the info for the ground, and the other lanes tried
+// where the board can have the camera on either. Not armed: nothing is taken
+// down in flight.
+static void camera_watch(void) {
+    static picwatch p;
+    static int retry_s;
+    if (atomic_load(&shared.camera_hot)) {
+        picwatch_restart(&p);
+        return;
+    }
+    if (atomic_load(&shared.camera_rewire)) {
+        if (++retry_s < CAMERA_RETRY_S) return;
+        retry_s = 0;
+        if (camera_rewired(0)) fprintf(stderr, "app: the camera did not come back: tried again in %d s\n", CAMERA_RETRY_S);
+        picwatch_restart(&p);
+        return;
+    }
+    // What the encoder gave counts too, should the driver's count stand still.
+    long n = camera_pictures();
+    if (n >= 0) n += (long)(atomic_load(&shared.pictures) & 0x3fffffff);
+    switch (picwatch_step(&p, n, camera_can_swap_wiring() && !fc_flying() && !board_pairing())) {
+    case PICWATCH_NONE:
+        atomic_store(&shared.camera_silent, 1);
+        fprintf(stderr, "app: the camera (%s) answers but NO PICTURE comes in\n", camera_sensor_name());
+        break;
+    case PICWATCH_CAME:
+        atomic_store(&shared.camera_silent, 0);
+        puts("app: pictures from the camera");
+        break;
+    case PICWATCH_SWAP:
+        puts(p.swaps == 1 ? "app: trying the camera's other MIPI lanes" : "app: no picture there either: back to the first MIPI lanes");
+        if (camera_rewired(1)) fprintf(stderr, "app: the camera did not come up there\n");
+        retry_s = 0;
+        picwatch_restart(&p);
+        break;
+    }
 }
 
 // The launcher's file for a radio switched off for heat (KA_THERMAL_HOLD):
@@ -304,6 +383,7 @@ int app_run(volatile sig_atomic_t *keep_running) {
         if (++tick >= 10) {
             tick = 0;
             if ((status = thermal_poll(camera))) break;
+            if (camera) camera_watch();
         }
         // Without a camera: try it again now and then, never while pairing.
         if (camera || waited < CAMERA_RETRY_S * 10 || board_pairing()) continue;

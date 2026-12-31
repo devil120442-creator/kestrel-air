@@ -24,6 +24,7 @@ void test_camlock(void);
 void test_fov(void);
 void test_aspect(void);
 void test_wiring(void);
+void test_picwatch(void);
 void test_thermal(void);
 void test_audio(void);
 void test_wind(void);

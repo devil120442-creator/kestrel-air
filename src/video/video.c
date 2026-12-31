@@ -197,9 +197,10 @@ static void *read_thread(void *arg) {
             }
             cmd_req = 0;
         }
-        // The camera off for heat (app/thermal.h): no encoder, so that its
+        // The camera off for heat (app/thermal.h), or down to try its other
+        // lanes (camera/picwatch.h): no encoder, so that its
         // drivers can go; the ground's start or stop is kept for its return.
-        if (atomic_load(&shared.camera_hot)) {
+        if (atomic_load(&shared.camera_hot) || atomic_load(&shared.camera_rewire)) {
             if (venc_running) venc_stop_destroy();
             roi_cache[0] = -1;
             usleep(10000);
@@ -303,7 +304,10 @@ static void *read_thread(void *arg) {
         }
         stash_len = 0;
         if (slice_idx == 0) seq++;
-        if (slice_idx == 0) camlock_capture(f.pts);   // ours: the camera lock's sample
+        if (slice_idx == 0) {
+            camlock_capture(f.pts);   // ours: the camera lock's sample
+            shared.pictures++;
+        }
 
         // Ours: after the picture's last slice, the IMU samples as SEI NAL
         // units. plen is what goes on the radio; len stays the video's own.
