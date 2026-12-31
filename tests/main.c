@@ -24,6 +24,7 @@ int main(void) {
     test_early();
     test_antiflicker();
     test_wiring();
+    test_picwatch();
     test_thermal();
     test_audio();
     test_wind();

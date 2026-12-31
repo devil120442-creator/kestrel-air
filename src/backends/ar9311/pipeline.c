@@ -55,6 +55,10 @@ int ar9311_node(const char *name, char *path, size_t size) {
     if (n != 1) fprintf(stderr, "camera: expected one %s node, found %d\n", name, n);
     return n == 1 ? 0 : -1;
 }
+int camera_sensor_found(void) { return 1; }       // the launcher found it (KA_SENSOR)
+long camera_pictures(void) { return -1; }          // not counted here
+int camera_can_swap_wiring(void) { return 0; }
+void camera_swap_wiring(void) { }
 int camera_sensor_probe(void) { char p[128]; return ar9311_node(camera_sensor_name(), p, sizeof(p)); }
 
 // The sensor's mode is chosen when its driver loads (fpvOS sc231ai's mode

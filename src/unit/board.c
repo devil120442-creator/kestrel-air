@@ -84,7 +84,7 @@ static void *led_thread(void *arg) {
             }
         } else if (pairing) {                  // solid red
             led(1, 0);
-        } else if (atomic_load(&shared.camera_failed)) {   // ours: red blinking 500 ms
+        } else if (atomic_load(&shared.camera_failed) || atomic_load(&shared.camera_silent)) {   // ours: red blinking 500 ms
             if (++T >= 5) { T = 0; led(TG, 0); TG ^= 1; }
         } else if (down) {                     // green blinking 200 ms
             if (++T >= 2) { T = 0; led(0, TG); TG ^= 1; }

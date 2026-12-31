@@ -169,9 +169,9 @@ static void send_info(void) {
         m[0] = KA_MSG_INFO;
         len = 1 + snprintf(m + 1, sizeof(m) - 1,
                            "app=kestrel-air\nver=%s\nos=%s\nradio=%s\nkernel=%s\nstock=%s\n"
-                           "board=%d\nmodel=%s\nsensor=%s\nhw=0x%02x\nradiofw=%s\n",
+                           "board=%d\nmodel=%s\nhw=0x%02x\nradiofw=%s\n",
                            KA_VERSION, os, radio, u.release, stock,
-                           model_board_type(), model_name(), camera_sensor_name(), hw_ver,
+                           model_board_type(), model_name(), hw_ver,
                            strstr(fw, "open8030") ? "open8030" : "stock");
         if (len > (int)sizeof(m)) len = sizeof(m);
         printf("ground: info:");
@@ -216,9 +216,15 @@ static void send_info(void) {
     char camlock[32] = "";
     const double cl = camlock_fastest_fps();
     if (cl > 0) snprintf(camlock, sizeof(camlock), "camlock=%.3f\n", cl);
+    // sensor=: the goggle shows it as it is, as the air unit's Camera, so what
+    // is wrong with the camera is said there.
+    const int failed = atomic_load(&shared.camera_failed);
+    const char *sensor = failed && !camera_sensor_found() ? "none found, or one fpvOS does not know" : camera_sensor_name();
+    const char *sensor_state = failed ? (camera_sensor_found() ? ", did not start" : "") :
+                               atomic_load(&shared.camera_silent) ? ", no picture" : "";
     const int n = len + snprintf(out + len, sizeof(out) - (size_t)len,
-                                 "readout=%u\nexposure=%u\nar=1\n%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%srun=%08x\n%s%s%s%s",
-                                 camera_readout_us(), (unsigned)isp.exp_time_us,
+                                 "sensor=%s%s\nreadout=%u\nexposure=%u\nar=1\n%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%srun=%08x\n%s%s%s%s",
+                                 sensor, sensor_state, camera_readout_us(), (unsigned)isp.exp_time_us,
                                  camera_has_720p90() ? "720p90=1\n" : "",
                                  camera_has_864p144() ? "864p144=1\n" : "",
                                  *modes43 ? "4x3=" : "", modes43, *modes43 ? "\n" : "",

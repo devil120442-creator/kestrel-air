@@ -827,6 +827,16 @@ typedef struct {
 } ot_venc_chn_status;
 _Static_assert(sizeof(ot_venc_chn_status) == 120, "ot_venc_chn_status");
 
+typedef struct {
+    td_bool enable;
+    uint32_t frame_rate;
+    uint32_t interrupt_cnt;          // frame interrupts since the pipe was made
+    uint32_t lost_frame_cnt;
+    uint32_t vb_fail_cnt;
+    ot_size size;
+} ot_vi_pipe_status;
+_Static_assert(sizeof(ot_vi_pipe_status) == 28, "ot_vi_pipe_status");
+
 // --- Functions, by library ---------------------------------------------------
 // Each returns TD_SUCCESS or an error code, but ss_mpi_venc_get_fd: an fd.
 
@@ -852,6 +862,7 @@ int32_t ss_mpi_vi_create_pipe(ot_vi_pipe pipe, const ot_vi_pipe_attr *attr);
 int32_t ss_mpi_vi_destroy_pipe(ot_vi_pipe pipe);
 int32_t ss_mpi_vi_start_pipe(ot_vi_pipe pipe);
 int32_t ss_mpi_vi_stop_pipe(ot_vi_pipe pipe);
+int32_t ss_mpi_vi_query_pipe_status(ot_vi_pipe pipe, ot_vi_pipe_status *status);
 int32_t ss_mpi_vi_set_pipe_online_clock(ot_vi_pipe pipe, uint32_t clock_hz);
 int32_t ss_mpi_vi_get_pipe_param(ot_vi_pipe pipe, ot_vi_pipe_param *param);
 int32_t ss_mpi_vi_set_pipe_param(ot_vi_pipe pipe, const ot_vi_pipe_param *param);

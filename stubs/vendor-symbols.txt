@@ -49,6 +49,7 @@ libss_mpi.so ss_mpi_vi_enable_dev
 libss_mpi.so ss_mpi_vi_get_pipe_3dnr_attr
 libss_mpi.so ss_mpi_vi_get_pipe_3dnr_param
 libss_mpi.so ss_mpi_vi_get_pipe_param
+libss_mpi.so ss_mpi_vi_query_pipe_status
 libss_mpi.so ss_mpi_vi_set_chn_attr
 libss_mpi.so ss_mpi_vi_set_dev_attr
 libss_mpi.so ss_mpi_vi_set_pipe_3dnr_attr
