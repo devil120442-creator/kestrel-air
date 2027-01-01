@@ -50,8 +50,10 @@ static int cur;
 // run the stock AR9311 radio image family, but the Draco's compatible is
 // hglrc,draco-pro-air and its stock power config tops out at 28 dBm (the air
 // unit's pwr_range is [25, 28]), so it gets its own name, bind-button and
-// LED names.
+// LED names. The Draco Lite Air (hglrc,draco-lite-air) is its own too: its
+// stock levels are 20/24/28 dBm, so its top is 28 as well.
 static int draco_air;
+static int lite_air;
 
 static void draco_air_detect(void) {
     char buf[128];
@@ -61,6 +63,7 @@ static void draco_air_detect(void) {
     buf[n] = 0;
     fclose(f);
     draco_air = strstr(buf, "hglrc,draco-pro-air") != NULL;
+    lite_air = strstr(buf, "hglrc,draco-lite-air") != NULL;
 }
 #endif
 
@@ -68,8 +71,9 @@ int model_init(const char *board_type_file) {
 #ifdef KA_PLATFORM_AR9311
     (void)board_type_file;
     draco_air_detect();
-    puts(draco_air ? "model: HGLRC Draco A2 Pro Air (AR9311)"
-                   : "model: BETAFPV P1 Air (AR9311)");
+    puts(lite_air ? "model: HGLRC Draco Lite Air (AR9311)"
+         : draco_air ? "model: HGLRC Draco A2 Pro Air (AR9311)"
+                     : "model: BETAFPV P1 Air (AR9311)");
     return 0;
 #endif
     int bt = env_int("KA_BOARD_TYPE", 0);
@@ -106,23 +110,30 @@ int model_init(const char *board_type_file) {
 // a ground that knows the Draco's model= string overrides it with its own.
 int model_radio_defaults(void) { return 0; }
 int model_board_type(void) { return 0; }
-int model_prj(void) { return draco_air ? 7 : 0; }
+int model_prj(void) { return (draco_air || lite_air) ? 7 : 0; }
 int model_lite_plus(void) { return 0; }
 int model_two_paths(void) { return 0; }
 int model_gt_pro(void) { return 0; }
 int model_switches_path_b(void) { return 1; }
 // Stock P1's radio config: pwr_range [5, 23], starting at 23 (200 mW); its
 // calibration rows stop changing above 26. The Draco air's stock config
-// ranges [25, 28], closeloop, so its top is 28.
-int model_max_dbm(void) { return draco_air ? 28 : 23; }
+// ranges [25, 28], closeloop, so its top is 28. The Lite Air's stock levels
+// are 20/24/28, so its top is 28 as well.
+int model_max_dbm(void) { return (draco_air || lite_air) ? 28 : 23; }
 int model_cam_imu(void) { return 0; }
 const char *model_name(void) {
-    return draco_air ? "HGLRC Draco A2 Pro Air" : "BETAFPV P1 Air";
+    return lite_air ? "HGLRC Draco Lite Air"
+         : draco_air ? "HGLRC Draco A2 Pro Air" : "BETAFPV P1 Air";
 }
 const char *model_bind_input(void) {
-    return draco_air ? "draco-air-bind" : "p1-air-bind";
+    return lite_air ? "draco-lite-air-bind"
+         : draco_air ? "draco-air-bind" : "p1-air-bind";
 }
 const char *model_led_path(int red) {
+    if (lite_air) {
+        return red ? "/sys/class/leds/draco-lite-air:status-0/brightness"
+                   : "/sys/class/leds/draco-lite-air:status-1/brightness";
+    }
     if (draco_air) {
         return red ? "/sys/class/leds/draco-air:status-0/brightness"
                    : "/sys/class/leds/draco-air:status-1/brightness";
